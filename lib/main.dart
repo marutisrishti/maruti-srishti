@@ -193,7 +193,7 @@ class _MainPageState extends State<MainPage> {
       ...requests.map((v) => Card(child: ListTile(
         leading: const Icon(Icons.person_pin_circle, color: navy),
         title: Text(v.visitorName), subtitle: Text('Purpose: ${v.purpose} • Flat: ${v.flat}'),
-        trailing: v.status == 'Pending' ? Wrap(mainAxisSize: MainAxisSize.min, children: [
+        trailing: v.status == 'Pending' ? Wrap(children: [
           IconButton(tooltip: 'Approve', onPressed: () { v.status = 'Approved'; data.notify(); }, icon: const Icon(Icons.check_circle, color: green)),
           IconButton(tooltip: 'Reject', onPressed: () { v.status = 'Rejected'; data.notify(); }, icon: const Icon(Icons.cancel, color: red)),
         ]) : Text(v.status, style: TextStyle(fontWeight: FontWeight.bold, color: v.status == 'Approved' ? green : red)),
