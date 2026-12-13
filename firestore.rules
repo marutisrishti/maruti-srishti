@@ -53,6 +53,23 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Visitor requests: admin/security creates a request for a flat.
+    // The resident assigned to that flat can see it and decide while pending.
+    match /visitorRequests/{requestId} {
+      allow read: if isAdmin() || (isResident() && ownsFlat(resource.data.flatId));
+      allow create: if isAdmin()
+        && request.resource.data.flatId is string
+        && request.resource.data.visitorName is string
+        && request.resource.data.purpose is string
+        && request.resource.data.status == 'Pending';
+      allow update: if isResident()
+        && ownsFlat(resource.data.flatId)
+        && resource.data.status == 'Pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['Approved', 'Rejected'];
+      allow delete: if false;
+    }
+
     // Residents may see published aggregate figures only.
     // Only admins may publish or revise the summary.
     match /public/{documentId} {
