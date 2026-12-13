@@ -10,7 +10,7 @@ This repository is a Flutter Android prototype. Firebase has NOT yet been connec
 ## Create the Firebase project
 1. Sign in to Firebase Console using the society administrator's Google account.
 2. Create a project named Maruti Srishti.
-3. Register an Android app with package name `com.marutisrishti.maruti_srishti`.
+3. Register an Android app with package name `com.marutisrishti.app`.
 4. Download the Android configuration file `google-services.json`.
 5. Enable Email/Password sign-in in Authentication.
 6. Create a Firestore database in a suitable region.
