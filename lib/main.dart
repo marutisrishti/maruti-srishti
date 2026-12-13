@@ -67,7 +67,7 @@ class DemoData extends ChangeNotifier {
   int get income => payments.fold(0, (a, p) => a + p.amount);
   int get spent => expenses.fold(0, (a, e) => a + e.amount);
   int get balance => opening + income - spent;
-  int get pending => (members.length * monthlyFee - payments.where((p) => p.month == monthNow).fold(0, (a,p) => a+p.amount)).clamp(0, 1 << 30);
+  int get pending => (members.length * monthlyFee - payments.where((p) => p.month == monthNow).fold(0, (a,p) => a+p.amount)).clamp(0, 1 << 30).toInt();
   bool paid(String flat) => payments.any((p) => p.flat == flat && p.month == monthNow);
   void notify() => notifyListeners();
 }
@@ -163,7 +163,7 @@ class _MainPageState extends State<MainPage> {
   Widget expensesPage() => ListView(padding: const EdgeInsets.all(16), children: [
     Row(children: [const Expanded(child: Text('Society expenses', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))), FilledButton.icon(onPressed: addExpense, icon: const Icon(Icons.add), label: const Text('Add'))]),
     info('Total expenses', rupees(data.spent)),
-    ...data.expenses.reversed.map((e) => Card(child: ListTile(leading: const Icon(Icons.receipt_long, color: red), title: Text(e.title), subtitle: Text(e.category), trailing: Text(rupees(e.amount)))),
+    ...data.expenses.reversed.map((e) => Card(child: ListTile(leading: const Icon(Icons.receipt_long, color: red), title: Text(e.title), subtitle: Text(e.category), trailing: Text(rupees(e.amount))))),
   ]);
   Widget duesPage() {
     const flat = 'A-102';
