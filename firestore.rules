@@ -1,0 +1,69 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+    function activeUser() {
+      return signedIn() && userDoc().data.active == true;
+    }
+    function isAdmin() {
+      return activeUser() && userDoc().data.role == 'admin';
+    }
+    function isResident() {
+      return activeUser() && userDoc().data.role == 'resident';
+    }
+    function ownsFlat(flatId) {
+      return isResident() && userDoc().data.flatId == flatId;
+    }
+
+    // User profiles are provisioned by an administrator. Users cannot
+    // promote themselves or change their own role/flat assignment.
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Residents can see only their own flat's member record.
+    match /members/{flatId} {
+      allow read: if isAdmin() || ownsFlat(flatId);
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Payment history is private to the flat and administrators.
+    // Only admins may record or correct entries.
+    match /payments/{paymentId} {
+      allow read: if isAdmin() || (isResident() && ownsFlat(resource.data.flatId));
+      allow create: if isAdmin()
+        && request.resource.data.flatId is string
+        && request.resource.data.amount is int
+        && request.resource.data.amount > 0;
+      allow update, delete: if false;
+    }
+
+    // Detailed expense vouchers remain admin-only.
+    match /expenses/{expenseId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.amount is int
+        && request.resource.data.amount > 0;
+      allow update, delete: if false;
+    }
+
+    // Residents may see published aggregate figures only.
+    // Only admins may publish or revise the summary.
+    match /public/{documentId} {
+      allow read: if activeUser() && documentId == 'societySummary';
+      allow create, update: if isAdmin() && documentId == 'societySummary';
+      allow delete: if false;
+    }
+
+    // Default deny for every collection not explicitly covered above.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
