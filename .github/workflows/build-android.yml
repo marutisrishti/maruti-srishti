@@ -29,6 +29,10 @@ jobs:
           if [ ! -d android ]; then
             flutter create --platforms=android --org com.marutisrishti --project-name app .
           fi
+      - name: Place Firebase Android configuration
+        run: |
+          mkdir -p android/app
+          cp google-services.json android/app/google-services.json
       - name: Install dependencies
         run: flutter pub get
       - name: Analyze Dart source
