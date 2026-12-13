@@ -27,7 +27,7 @@ jobs:
       - name: Generate Android platform files if missing
         run: |
           if [ ! -d android ]; then
-            flutter create --platforms=android --org com.marutisrishti --project-name maruti_srishti .
+            flutter create --platforms=android --org com.marutisrishti --project-name app .
           fi
       - name: Install dependencies
         run: flutter pub get
