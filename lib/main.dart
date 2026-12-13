@@ -41,6 +41,12 @@ class Expense {
   final String title, category;
   final int amount;
 }
+class VisitorRequest {
+  VisitorRequest(this.id, this.visitorName, this.flat, this.purpose, this.status);
+  final int id;
+  final String visitorName, flat, purpose;
+  String status;
+}
 
 class DemoData extends ChangeNotifier {
   final int monthlyFee = 1500;
@@ -58,6 +64,10 @@ class DemoData extends ChangeNotifier {
   final expenses = <Expense>[
     Expense('Security salary', 'Salary', 5000),
     Expense('Common electricity', 'Electricity', 1800),
+  ];
+  int nextVisitorId = 2;
+  final visitors = <VisitorRequest>[
+    VisitorRequest(1, 'Demo visitor', 'A-102', 'Personal visit', 'Pending'),
   ];
   static String get monthNow {
     final d = DateTime.now();
@@ -114,7 +124,7 @@ class _MainPageState extends State<MainPage> {
   int tab = 0;
   @override
   Widget build(BuildContext context) {
-    final labels = widget.admin ? ['Overview','Members','Payments','Expenses'] : ['Overview','My dues','Accounts'];
+    final labels = widget.admin ? ['Overview','Members','Payments','Expenses','Visitors'] : ['Overview','My dues','Accounts','Visitors'];
     return AnimatedBuilder(
       animation: data,
       builder: (context, _) => Scaffold(
@@ -122,8 +132,8 @@ class _MainPageState extends State<MainPage> {
           IconButton(tooltip: 'Exit demo', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.logout)),
         ]),
         body: IndexedStack(index: tab, children: widget.admin
-          ? [overview(), membersPage(), paymentsPage(), expensesPage()]
-          : [overview(), duesPage(), accountsPage()]),
+          ? [overview(), membersPage(), paymentsPage(), expensesPage(), visitorsPage()]
+          : [overview(), duesPage(), accountsPage(), residentVisitorsPage()]),
         bottomNavigationBar: NavigationBar(
           selectedIndex: tab,
           onDestinationSelected: (v) => setState(() => tab = v),
@@ -135,7 +145,7 @@ class _MainPageState extends State<MainPage> {
   IconData _icon(String s) => switch (s) {
     'Overview' => Icons.dashboard_outlined, 'Members' => Icons.groups_outlined,
     'Payments' => Icons.payments_outlined, 'Expenses' => Icons.receipt_long_outlined,
-    'My dues' => Icons.payment_outlined, _ => Icons.account_balance_outlined,
+    'My dues' => Icons.payment_outlined, 'Visitors' => Icons.directions_walk, _ => Icons.account_balance_outlined,
   };
   Widget overview() => ListView(padding: const EdgeInsets.all(16), children: [
     Text('Society overview • ${DemoData.monthNow}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
@@ -165,6 +175,51 @@ class _MainPageState extends State<MainPage> {
     info('Total expenses', rupees(data.spent)),
     ...data.expenses.reversed.map((e) => Card(child: ListTile(leading: const Icon(Icons.receipt_long, color: red), title: Text(e.title), subtitle: Text(e.category), trailing: Text(rupees(e.amount))))),
   ]);
+  Widget visitorsPage() => ListView(padding: const EdgeInsets.all(16), children: [
+    Row(children: [const Expanded(child: Text('Visitor requests', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold))), FilledButton.icon(onPressed: addVisitor, icon: const Icon(Icons.add), label: const Text('New entry'))]),
+    const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Security/admin records the visitor and selects the flat being visited. The resident must approve before entry.')),
+    ...data.visitors.reversed.map((v) => Card(child: ListTile(
+      leading: Icon(v.status == 'Approved' ? Icons.check_circle : v.status == 'Rejected' ? Icons.cancel : Icons.hourglass_top, color: v.status == 'Approved' ? green : v.status == 'Rejected' ? red : orange),
+      title: Text(v.visitorName), subtitle: Text('Visiting flat ${v.flat} • ${v.purpose}'), trailing: Text(v.status, style: TextStyle(fontWeight: FontWeight.bold, color: v.status == 'Approved' ? green : v.status == 'Rejected' ? red : orange)),
+    ))),
+  ]);
+  Widget residentVisitorsPage() {
+    const residentFlat = 'A-102';
+    final requests = data.visitors.where((v) => v.flat == residentFlat).toList().reversed;
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      const Text('Visitor permission', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 6),
+      const Text('Demo resident flat: A-102. Approve or reject visitors who request entry to your flat.'),
+      ...requests.map((v) => Card(child: ListTile(
+        leading: const Icon(Icons.person_pin_circle, color: navy),
+        title: Text(v.visitorName), subtitle: Text('Purpose: ${v.purpose} • Flat: ${v.flat}'),
+        trailing: v.status == 'Pending' ? Wrap(mainAxisSize: MainAxisSize.min, children: [
+          IconButton(tooltip: 'Approve', onPressed: () { v.status = 'Approved'; data.notify(); }, icon: const Icon(Icons.check_circle, color: green)),
+          IconButton(tooltip: 'Reject', onPressed: () { v.status = 'Rejected'; data.notify(); }, icon: const Icon(Icons.cancel, color: red)),
+        ]) : Text(v.status, style: TextStyle(fontWeight: FontWeight.bold, color: v.status == 'Approved' ? green : red)),
+      ))),
+      if (requests.isEmpty) const Padding(padding: EdgeInsets.only(top: 20), child: Text('No visitor requests for your flat.')),
+      const Padding(padding: EdgeInsets.only(top: 12), child: Text('In the live version, security will see an approved/rejected result only after the resident responds.')),
+    ]);
+  }
+  Future<void> addVisitor() async {
+    final visitor = TextEditingController();
+    final purpose = TextEditingController();
+    String? flat = data.members.isEmpty ? null : data.members.first.flat;
+    await showDialog(context: context, builder: (_) => StatefulBuilder(builder: (context, setLocal) => AlertDialog(
+      title: const Text('New visitor entry'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: visitor, decoration: const InputDecoration(labelText: 'Visitor name')),
+        DropdownButtonFormField<String>(value: flat, decoration: const InputDecoration(labelText: 'Whom are they visiting?'), items: data.members.map((m) => DropdownMenuItem(value: m.flat, child: Text('${m.flat} • ${m.name}'))).toList(), onChanged: (v) => setLocal(() => flat = v)),
+        TextField(controller: purpose, decoration: const InputDecoration(labelText: 'Purpose of visit')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: () { if (visitor.text.trim().isEmpty || purpose.text.trim().isEmpty || flat == null) return; data.visitors.add(VisitorRequest(data.nextVisitorId++, visitor.text.trim(), flat!, purpose.text.trim(), 'Pending')); data.notify(); Navigator.pop(context); }, child: const Text('Send for permission')),
+      ],
+    )));
+    visitor.dispose(); purpose.dispose();
+  }
   Widget duesPage() {
     const flat = 'A-102';
     final isPaid = data.paid(flat);
