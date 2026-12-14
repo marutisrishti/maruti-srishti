@@ -68,6 +68,24 @@ jobs:
                   s = s.replace("plugins {", "plugins {\n    id 'com.google.gms.google-services'", 1)
                   p.write_text(s)
           PY
+      - name: Work around Android release lint tooling crash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          if p.exists():
+              s = p.read_text()
+              if "checkReleaseBuilds = false" not in s:
+                  s = s.replace("android {", "android {\n    lint { checkReleaseBuilds = false }", 1)
+                  p.write_text(s)
+          else:
+              p = Path("android/app/build.gradle")
+              if p.exists():
+                  s = p.read_text()
+                  if "checkReleaseBuilds false" not in s:
+                      s = s.replace("android {", "android {\n    lint { checkReleaseBuilds false }", 1)
+                      p.write_text(s)
+          PY
       - name: Install dependencies
         run: flutter pub get
       - name: Analyze Dart source
