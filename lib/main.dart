@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -132,34 +134,215 @@ class FirebaseConnectionErrorPage extends StatelessWidget {
   );
 }
 
-class WelcomePage extends StatelessWidget {
+class WelcomePage extends StatefulWidget {
   const WelcomePage({super.key});
+  @override
+  State<WelcomePage> createState() => _WelcomePageState();
+}
+
+class _WelcomePageState extends State<WelcomePage> {
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+  bool loading = false;
+  bool hidePassword = true;
+  String? message;
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> signIn() async {
+    final email = emailController.text.trim();
+    final password = passwordController.text;
+    if (email.isEmpty || password.isEmpty) {
+      setState(() => message = 'Enter your email and password.');
+      return;
+    }
+    setState(() { loading = true; message = null; });
+    try {
+      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+      final user = credential.user;
+      if (user == null) throw Exception('Sign-in could not be completed.');
+
+      final profile = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+      final profileData = profile.data();
+      final role = profileData?['role'];
+      final active = profileData?['active'] == true;
+
+      if (!profile.exists || !active || (role != 'admin' && role != 'resident')) {
+        await FirebaseAuth.instance.signOut();
+        setState(() {
+          message = 'Your account is not activated for Maruti Srishti yet. Please contact the authorised society administrator.';
+          loading = false;
+        });
+        return;
+      }
+
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AuthenticatedHomePage(
+            role: role as String,
+            email: user.email ?? email,
+          ),
+        ),
+      );
+    } on FirebaseAuthException catch (e) {
+      setState(() => message = switch (e.code) {
+        'invalid-email' => 'Please enter a valid email address.',
+        'user-disabled' => 'This account has been disabled. Contact the administrator.',
+        'user-not-found' || 'wrong-password' || 'invalid-credential' => 'Email or password is incorrect.',
+        'too-many-requests' => 'Too many attempts. Please try again later.',
+        _ => 'Sign-in failed. Please check your connection and try again.',
+      });
+    } catch (_) {
+      setState(() => message = 'Could not verify your account. Please try again later.');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Maruti Srishti')),
-    body: Center(child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const CircleAvatar(radius: 44, backgroundColor: navy, child: Icon(Icons.apartment, color: Colors.white, size: 48)),
-        const SizedBox(height: 18),
-        const Text('MARUTI SRISHTI', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: navy)),
-        const Text('Society Maintenance Management'),
-        const SizedBox(height: 30),
-        const Text('Firebase initialized • Demo records only', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 14),
-        SizedBox(width: double.infinity, child: FilledButton.icon(
-          icon: const Icon(Icons.admin_panel_settings), label: const Text('Continue as Admin'),
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MainPage(admin: true))),
-        )),
-        const SizedBox(height: 10),
-        SizedBox(width: double.infinity, child: OutlinedButton.icon(
-          icon: const Icon(Icons.person), label: const Text('Continue as Resident'),
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MainPage(admin: false))),
-        )),
-        const SizedBox(height: 20),
-        const Text('DEMO ONLY • Sample data • Not connected to a server', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12)),
-      ]),
-    )),
+    body: Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const CircleAvatar(
+                radius: 42,
+                backgroundColor: navy,
+                child: Icon(Icons.apartment, color: Colors.white, size: 46),
+              ),
+              const SizedBox(height: 16),
+              const Text('MARUTI SRISHTI', style: TextStyle(
+                fontSize: 25, fontWeight: FontWeight.w800, color: navy,
+              )),
+              const Text('Society Maintenance Management'),
+              const SizedBox(height: 28),
+              TextField(
+                controller: emailController,
+                keyboardType: TextInputType.emailAddress,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  labelText: 'Email address',
+                  prefixIcon: Icon(Icons.email_outlined),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: passwordController,
+                obscureText: hidePassword,
+                onSubmitted: (_) => loading ? null : signIn(),
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    onPressed: () => setState(() => hidePassword = !hidePassword),
+                    icon: Icon(hidePassword ? Icons.visibility : Icons.visibility_off),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (message != null) ...[
+                Text(message!, textAlign: TextAlign.center,
+                  style: const TextStyle(color: red)),
+                const SizedBox(height: 12),
+              ],
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: loading ? null : signIn,
+                  icon: loading
+                    ? const SizedBox(width: 18, height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.login),
+                  label: Text(loading ? 'Signing in...' : 'Secure sign in'),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Accounts are created and activated by the authorised society administrator. Self-registration is disabled.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.black54, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class AuthenticatedHomePage extends StatelessWidget {
+  const AuthenticatedHomePage({
+    super.key,
+    required this.role,
+    required this.email,
+  });
+  final String role;
+  final String email;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Maruti Srishti'),
+      actions: [
+        IconButton(
+          tooltip: 'Sign out',
+          onPressed: () async {
+            await FirebaseAuth.instance.signOut();
+            if (context.mounted) {
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (_) => const WelcomePage()),
+                (_) => false,
+              );
+            }
+          },
+          icon: const Icon(Icons.logout),
+        ),
+      ],
+    ),
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.verified_user, color: green, size: 56),
+            const SizedBox(height: 16),
+            const Text('Sign-in successful',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text(email),
+            const SizedBox(height: 8),
+            Text('Account role: ${role == 'admin' ? 'Administrator' : 'Resident'}'),
+            const SizedBox(height: 20),
+            const Text(
+              'Your account is authenticated. Live maintenance, payment, expense and visitor records will be enabled in the next development stage. Demo records are not shown here.',
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    ),
   );
 }
 
