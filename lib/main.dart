@@ -1,6 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'firebase_options.dart';
 
-void main() => runApp(const MarutiSrishtiApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  String? firebaseError;
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } catch (error) {
+    firebaseError = error.toString();
+  }
+  runApp(MarutiSrishtiApp(firebaseError: firebaseError));
+}
 
 const navy = Color(0xFF173B63);
 const green = Color(0xFF23845B);
@@ -8,7 +21,8 @@ const orange = Color(0xFFE28A32);
 const red = Color(0xFFC94B4B);
 
 class MarutiSrishtiApp extends StatelessWidget {
-  const MarutiSrishtiApp({super.key});
+  const MarutiSrishtiApp({super.key, this.firebaseError});
+  final String? firebaseError;
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Maruti Srishti',
@@ -20,7 +34,7 @@ class MarutiSrishtiApp extends StatelessWidget {
       appBarTheme: const AppBarTheme(backgroundColor: navy, foregroundColor: Colors.white),
       cardTheme: const CardThemeData(color: Colors.white, elevation: 1),
     ),
-    home: const WelcomePage(),
+    home: firebaseError == null ? const WelcomePage() : FirebaseConnectionErrorPage(error: firebaseError!),
   );
 }
 
@@ -83,6 +97,41 @@ class DemoData extends ChangeNotifier {
 }
 final data = DemoData();
 
+
+class FirebaseConnectionErrorPage extends StatelessWidget {
+  const FirebaseConnectionErrorPage({super.key, required this.error});
+  final String error;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Maruti Srishti')),
+    body: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off, size: 56, color: red),
+            const SizedBox(height: 16),
+            const Text(
+              'Firebase connection could not be started',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            SelectableText(error, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            const Text(
+              'Demo records are still local to this app and have not been uploaded.',
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class WelcomePage extends StatelessWidget {
   const WelcomePage({super.key});
   @override
@@ -96,7 +145,7 @@ class WelcomePage extends StatelessWidget {
         const Text('MARUTI SRISHTI', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: navy)),
         const Text('Society Maintenance Management'),
         const SizedBox(height: 30),
-        const Text('Choose a demo view', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const Text('Firebase initialized • Demo records only', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         const SizedBox(height: 14),
         SizedBox(width: double.infinity, child: FilledButton.icon(
           icon: const Icon(Icons.admin_panel_settings), label: const Text('Continue as Admin'),
