@@ -154,6 +154,29 @@ class _WelcomePageState extends State<WelcomePage> {
     super.dispose();
   }
 
+  Future<void> resetPassword() async {
+    final email = emailController.text.trim();
+    if (email.isEmpty) {
+      setState(() => message = 'Enter your account email first.');
+      return;
+    }
+    setState(() { loading = true; message = null; });
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      setState(() => message = 'If an account exists for this email, a password-reset link has been sent. Check your inbox and spam folder.');
+    } on FirebaseAuthException catch (e) {
+      setState(() => message = switch (e.code) {
+        'invalid-email' => 'Please enter a valid email address.',
+        'too-many-requests' => 'Too many attempts. Please try again later.',
+        _ => 'Could not send the reset email. Please check the email address and try again.',
+      });
+    } catch (_) {
+      setState(() => message = 'Could not send the reset email. Please try again later.');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
   Future<void> signIn() async {
     final email = emailController.text.trim();
     final password = passwordController.text;
@@ -265,6 +288,13 @@ class _WelcomePageState extends State<WelcomePage> {
                   style: const TextStyle(color: red)),
                 const SizedBox(height: 12),
               ],
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: loading ? null : resetPassword,
+                  child: const Text('Forgot password?'),
+                ),
+              ),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
