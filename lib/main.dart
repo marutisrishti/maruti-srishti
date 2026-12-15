@@ -202,9 +202,12 @@ class _WelcomePageState extends State<WelcomePage> {
       final active = profileData?['active'] == true;
 
       if (!profile.exists || !active || (role != 'admin' && role != 'resident')) {
+        final diagnostic = !profile.exists
+            ? 'Profile document not found in users collection.'
+            : 'Profile found, but role/active values are not accepted. role=${role ?? 'missing'}, active=$active.';
         await FirebaseAuth.instance.signOut();
         setState(() {
-          message = 'Your account is not activated for Maruti Srishti yet. Please contact the authorised society administrator.';
+          message = 'Account verification failed: $diagnostic Please ask the authorised society administrator to check the users document.';
           loading = false;
         });
         return;
