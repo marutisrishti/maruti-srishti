@@ -221,6 +221,7 @@ class _WelcomePageState extends State<WelcomePage> {
           builder: (_) => AuthenticatedHomePage(
             role: role as String,
             email: user.email ?? email,
+            uid: user.uid,
           ),
         ),
       );
@@ -329,9 +330,11 @@ class AuthenticatedHomePage extends StatelessWidget {
     super.key,
     required this.role,
     required this.email,
+    required this.uid,
   });
   final String role;
   final String email;
+  final String uid;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -354,30 +357,259 @@ class AuthenticatedHomePage extends StatelessWidget {
         ),
       ],
     ),
-    body: Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.verified_user, color: green, size: 56),
-            const SizedBox(height: 16),
-            const Text('Sign-in successful',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 8),
-            Text(email),
-            const SizedBox(height: 8),
-            Text('Account role: ${role == 'admin' ? 'Administrator' : 'Resident'}'),
-            const SizedBox(height: 20),
-            const Text(
-              'Your account is authenticated. Live maintenance, payment, expense and visitor records will be enabled in the next development stage. Demo records are not shown here.',
-              textAlign: TextAlign.center,
+    body: MembersManagementPage(role: role, uid: uid, email: email),
+  );
+}
+
+class MembersManagementPage extends StatefulWidget {
+  const MembersManagementPage({
+    super.key,
+    required this.role,
+    required this.uid,
+    required this.email,
+  });
+  final String role;
+  final String uid;
+  final String email;
+
+  @override
+  State<MembersManagementPage> createState() => _MembersManagementPageState();
+}
+
+class _MembersManagementPageState extends State<MembersManagementPage> {
+  bool get isAdmin => widget.role == 'admin';
+
+  String? validateFlatId(String value) {
+    final flat = value.trim();
+    if (flat.isEmpty) return 'Enter a flat number.';
+    if (!RegExp(r'^[A-Za-z0-9-]{1,20}$').hasMatch(flat)) {
+      return 'Use only letters, numbers and hyphens (up to 20 characters).';
+    }
+    return null;
+  }
+
+  Future<void> showMemberForm({String? existingFlat, Map<String, dynamic>? existing}) async {
+    final flatController = TextEditingController(text: existingFlat ?? '');
+    final nameController = TextEditingController(text: existing?['name'] as String? ?? '');
+    bool active = existing?['active'] as bool? ?? true;
+    String? errorText;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Add flat / resident' : 'Edit resident'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: flatController,
+                  enabled: existing == null,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Flat number (example: A-101)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: nameController,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Resident name',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                if (existing != null)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Active flat'),
+                    value: active,
+                    onChanged: (value) => setDialogState(() => active = value),
+                  ),
+                if (errorText != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(errorText!, style: const TextStyle(color: red)),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final flatId = flatController.text.trim().toUpperCase();
+                final flatError = validateFlatId(flatId);
+                final name = nameController.text.trim();
+                if (flatError != null || name.isEmpty) {
+                  setDialogState(() => errorText = flatError ?? 'Enter the resident name.');
+                  return;
+                }
+                try {
+                  final ref = FirebaseFirestore.instance.collection('members').doc(flatId);
+                  final now = FieldValue.serverTimestamp();
+                  if (existing == null) {
+                    await ref.set({
+                      'flatId': flatId,
+                      'name': name,
+                      'active': true,
+                      'createdAt': now,
+                      'updatedAt': now,
+                    });
+                  } else {
+                    await ref.update({
+                      'name': name,
+                      'active': active,
+                      'updatedAt': now,
+                    });
+                  }
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                } on FirebaseException catch (e) {
+                  setDialogState(() => errorText = e.code == 'permission-denied'
+                      ? 'Permission denied. Ask the authorised administrator to check access.'
+                      : 'Could not save this record. Please try again.');
+                } catch (_) {
+                  setDialogState(() => errorText = 'Could not save this record. Please try again.');
+                }
+              },
+              child: const Text('Save'),
             ),
           ],
         ),
       ),
-    ),
-  );
+    );
+    flatController.dispose();
+    nameController.dispose();
+  }
+
+  Widget memberCard(String flatId, Map<String, dynamic> member, {required bool admin}) {
+    final name = member['name'] is String ? member['name'] as String : 'Name not set';
+    final active = member['active'] == true;
+    return Card(
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: active ? navy : Colors.black26,
+          child: const Icon(Icons.apartment, color: Colors.white),
+        ),
+        title: Text(name),
+        subtitle: Text('Flat ' + flatId + ' • ' + (active ? 'Active' : 'Inactive')),
+        trailing: admin
+            ? IconButton(
+                tooltip: 'Edit resident',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => showMemberForm(existingFlat: flatId, existing: member),
+              )
+            : null,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (isAdmin) {
+      return Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text('Members & Flats', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
+                ),
+                FilledButton.icon(
+                  onPressed: () => showMemberForm(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add'),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance.collection('members').orderBy('flatId').snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return const Center(child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('Could not load members. Check your internet connection and Firestore permissions.'),
+                  ));
+                }
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                final docs = snapshot.data?.docs ?? [];
+                if (docs.isEmpty) {
+                  return const Center(child: Text('No flats added yet. Tap Add to create the first record.'));
+                }
+                return ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
+                  itemCount: docs.length,
+                  itemBuilder: (context, index) {
+                    final doc = docs[index];
+                    return memberCard(doc.id, doc.data(), admin: true);
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      );
+    }
+
+    return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      future: FirebaseFirestore.instance.collection('users').doc(widget.uid).get(),
+      builder: (context, profileSnapshot) {
+        if (profileSnapshot.hasError) {
+          return const Center(child: Text('Could not load your resident profile. Please contact the society administrator.'));
+        }
+        if (!profileSnapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final flatId = profileSnapshot.data?.data()?['flatId'];
+        if (flatId is! String || flatId.isEmpty) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('Your account is not linked to a flat yet. Please contact the authorised society administrator.'),
+            ),
+          );
+        }
+        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance.collection('members').doc(flatId).snapshots(),
+          builder: (context, memberSnapshot) {
+            if (memberSnapshot.hasError) {
+              return const Center(child: Text('Could not load your flat details. Please contact the society administrator.'));
+            }
+            if (!memberSnapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (!memberSnapshot.data!.exists) {
+              return const Center(child: Text('Your flat record has not been created yet.'));
+            }
+            final member = memberSnapshot.data!.data()!;
+            if (member['active'] != true) {
+              return const Center(child: Text('This flat is inactive. Please contact the society administrator.'));
+            }
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Text('My Flat', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                memberCard(flatId, member, admin: false),
+                const SizedBox(height: 12),
+                Text('Signed in as ' + widget.email, style: const TextStyle(color: Colors.black54)),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
 }
 
 class MainPage extends StatefulWidget {
