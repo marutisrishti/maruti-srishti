@@ -196,15 +196,16 @@ class _WelcomePageState extends State<WelcomePage> {
       final profile = await FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
-          .get();
+          .get(const GetOptions(source: Source.server));
       final profileData = profile.data();
       final role = profileData?['role'];
-      final active = profileData?['active'] == true;
+      final rawActive = profileData?['active'];
+      final active = rawActive == true;
 
       if (!profile.exists || !active || (role != 'admin' && role != 'resident')) {
         final diagnostic = !profile.exists
             ? 'Profile document not found in users collection.'
-            : 'Profile found, but role/active values are not accepted. role=${role ?? 'missing'}, active=$active.';
+            : 'Profile found. role=${role ?? 'missing'}; active value=${rawActive ?? 'missing'}; active data type=${rawActive.runtimeType}. Firebase project=${Firebase.app().options.projectId}.';
         await FirebaseAuth.instance.signOut();
         setState(() {
           message = 'Account verification failed: $diagnostic Please ask the authorised society administrator to check the users document.';
