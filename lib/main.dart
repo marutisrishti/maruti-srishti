@@ -205,7 +205,7 @@ class _WelcomePageState extends State<WelcomePage> {
       if (!profile.exists || !active || (role != 'admin' && role != 'resident')) {
         final diagnostic = !profile.exists
             ? 'Profile document not found in users collection.'
-            : 'Profile found. role=${role ?? 'missing'}; active value=${rawActive ?? 'missing'}; active data type=${rawActive.runtimeType}. Firebase project=${Firebase.app().options.projectId}.';
+            : 'Profile found. role=${role ?? 'missing'}; active value=${rawActive ?? 'missing'}; active data type=${rawActive.runtimeType}; fields returned=${profileData?.keys.toList() ?? []}; Firebase project=${Firebase.app().options.projectId}.';
         await FirebaseAuth.instance.signOut();
         setState(() {
           message = 'Account verification failed: $diagnostic Please ask the authorised society administrator to check the users document.';
