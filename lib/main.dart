@@ -317,17 +317,14 @@ class _WelcomePageState extends State<WelcomePage> {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  onPressed: loading ? null : () => Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ResidentRegistrationPage()),
-                  ),
+                  onPressed: null,
                   icon: const Icon(Icons.person_add_alt_1),
-                  label: const Text('New resident? Register here'),
+                  label: const Text('Resident registration temporarily unavailable'),
                 ),
               ),
               const SizedBox(height: 12),
               const Text(
-                'Registration requires a valid invitation from the society administrator and verified email.',
+                'Please contact the authorised society administrator to receive a manually created resident account.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.black54, fontSize: 12),
               ),
@@ -852,10 +849,10 @@ class _MembersManagementPageState extends State<MembersManagementPage> {
                 const Expanded(
                   child: Text('Members & Flats', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
                 ),
-                OutlinedButton.icon(
-                  onPressed: generateInvitation,
-                  icon: const Icon(Icons.vpn_key_outlined),
-                  label: const Text('Invite'),
+                const OutlinedButton.icon(
+                  onPressed: null,
+                  icon: Icon(Icons.vpn_key_outlined),
+                  label: Text('Invites unavailable'),
                 ),
                 const SizedBox(width: 8),
                 FilledButton.icon(
