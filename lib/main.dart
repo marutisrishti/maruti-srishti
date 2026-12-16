@@ -849,10 +849,10 @@ class _MembersManagementPageState extends State<MembersManagementPage> {
                 const Expanded(
                   child: Text('Members & Flats', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
                 ),
-                const OutlinedButton.icon(
+                OutlinedButton.icon(
                   onPressed: null,
-                  icon: Icon(Icons.vpn_key_outlined),
-                  label: Text('Invites unavailable'),
+                  icon: const Icon(Icons.vpn_key_outlined),
+                  label: const Text('Invites unavailable'),
                 ),
                 const SizedBox(width: 8),
                 FilledButton.icon(
