@@ -86,6 +86,11 @@ jobs:
                       s = s.replace("android {", "android {\n    lint { checkReleaseBuilds false }", 1)
                       p.write_text(s)
           PY
+      - name: Build Firebase Functions TypeScript
+        working-directory: functions
+        run: |
+          npm install
+          npm run build
       - name: Install dependencies
         run: flutter pub get
       - name: Analyze Dart source
