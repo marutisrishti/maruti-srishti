@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -312,8 +313,20 @@ class _WelcomePageState extends State<WelcomePage> {
                 ),
               ),
               const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: loading ? null : () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ResidentRegistrationPage()),
+                  ),
+                  icon: const Icon(Icons.person_add_alt_1),
+                  label: const Text('New resident? Register here'),
+                ),
+              ),
+              const SizedBox(height: 12),
               const Text(
-                'Accounts are created and activated by the authorised society administrator. Self-registration is disabled.',
+                'Registration requires a valid invitation from the society administrator and verified email.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.black54, fontSize: 12),
               ),
@@ -324,6 +337,204 @@ class _WelcomePageState extends State<WelcomePage> {
     ),
   );
 }
+
+
+class ResidentRegistrationPage extends StatefulWidget {
+  const ResidentRegistrationPage({super.key});
+  @override
+  State<ResidentRegistrationPage> createState() => _ResidentRegistrationPageState();
+}
+
+class _ResidentRegistrationPageState extends State<ResidentRegistrationPage> {
+  final name = TextEditingController();
+  final flat = TextEditingController();
+  final email = TextEditingController();
+  final password = TextEditingController();
+  final invitation = TextEditingController();
+  bool busy = false;
+  bool hidePassword = true;
+  bool emailSent = false;
+  String? message;
+  bool success = false;
+
+  @override
+  void dispose() {
+    name.dispose(); flat.dispose(); email.dispose();
+    password.dispose(); invitation.dispose();
+    super.dispose();
+  }
+
+  Future<void> createAccount() async {
+    if (name.text.trim().length < 2 ||
+        flat.text.trim().isEmpty ||
+        email.text.trim().isEmpty ||
+        password.text.length < 6 ||
+        invitation.text.trim().isEmpty) {
+      setState(() => message = 'Please complete every field. Password must be at least 6 characters.');
+      return;
+    }
+    setState(() { busy = true; message = null; });
+    try {
+      final credential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+        email: email.text.trim(),
+        password: password.text,
+      );
+      await credential.user!.sendEmailVerification();
+      if (!mounted) return;
+      setState(() {
+        emailSent = true;
+        message = 'Verification email sent. Open the link in your email, return here, then tap Verify & activate.';
+      });
+    } on FirebaseAuthException catch (e) {
+      setState(() => message = switch (e.code) {
+        'email-already-in-use' => 'This email already has an account. Please sign in instead.',
+        'invalid-email' => 'Enter a valid email address.',
+        'weak-password' => 'Choose a stronger password with at least 6 characters.',
+        'too-many-requests' => 'Too many attempts. Please try again later.',
+        _ => 'Could not create the account. Please check your details and try again.',
+      });
+    } catch (_) {
+      setState(() => message = 'Could not start registration. Please try again later.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> activateAccount() async {
+    setState(() { busy = true; message = null; });
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) throw Exception('Registration session expired. Please start again.');
+      await user.reload();
+      final refreshedUser = FirebaseAuth.instance.currentUser;
+      if (refreshedUser == null || !refreshedUser.emailVerified) {
+        setState(() => message = 'Email is not verified yet. Open the verification link first.');
+        return;
+      }
+      await refreshedUser.getIdToken(true);
+      final callable = FirebaseFunctions.instanceFor(region: 'asia-south1')
+          .httpsCallable('activateVerifiedResident');
+      await callable.call({
+        'name': name.text.trim(),
+        'invitationCode': invitation.text.trim().toUpperCase(),
+      });
+      await FirebaseAuth.instance.signOut();
+      if (!mounted) return;
+      setState(() {
+        success = true;
+        message = 'Registration complete. Your account is active. You can now sign in.';
+      });
+    } on FirebaseFunctionsException catch (e) {
+      setState(() => message = switch (e.code) {
+        'not-found' => 'Invitation code is invalid. Please check with the society administrator.',
+        'failed-precondition' => e.message ?? 'Please verify your email and check that the invitation is valid.',
+        'already-exists' => 'This account or flat is already registered. Contact the society administrator.',
+        'permission-denied' => 'Registration security check is not configured or access was denied. Please contact the administrator.',
+        'unauthenticated' => 'Please sign in again and retry.',
+        _ => 'Could not activate the account. Please try again later.',
+      });
+    } catch (_) {
+      setState(() => message = 'Could not verify or activate your account. Please try again.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> resendVerification() async {
+    setState(() { busy = true; message = null; });
+    try {
+      await FirebaseAuth.instance.currentUser?.sendEmailVerification();
+      setState(() => message = 'A new verification email has been sent.');
+    } catch (_) {
+      setState(() => message = 'Could not resend the email. Please try again later.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Resident registration')),
+    body: Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Icon(Icons.apartment, color: navy, size: 48),
+              const SizedBox(height: 8),
+              const Text('Create resident account',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              const Text(
+                'Use the one-time invitation code issued by the authorised society administrator for your flat.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 20),
+              if (!emailSent) ...[
+                TextField(controller: name, textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Full name', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                TextField(controller: flat, textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'Flat number (for reference)', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                TextField(controller: email, keyboardType: TextInputType.emailAddress, autocorrect: false,
+                  decoration: const InputDecoration(labelText: 'Email address', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                TextField(controller: password, obscureText: hidePassword,
+                  decoration: InputDecoration(labelText: 'Create password', border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      onPressed: () => setState(() => hidePassword = !hidePassword),
+                      icon: Icon(hidePassword ? Icons.visibility : Icons.visibility_off)))),
+                const SizedBox(height: 12),
+                TextField(controller: invitation, textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(labelText: 'Invitation code', border: OutlineInputBorder())),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: busy ? null : createAccount,
+                  child: Text(busy ? 'Please wait...' : 'Create account & send verification email'),
+                ),
+              ] else ...[
+                const Card(child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('1. Open the verification email.\n2. Tap its verification link.\n3. Return to this screen and activate your account.'),
+                )),
+                OutlinedButton(
+                  onPressed: busy ? null : resendVerification,
+                  child: const Text('Resend verification email'),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  onPressed: busy ? null : activateAccount,
+                  child: Text(busy ? 'Checking...' : 'Verify & activate account'),
+                ),
+              ],
+              if (message != null) ...[
+                const SizedBox(height: 16),
+                Text(message!, textAlign: TextAlign.center,
+                  style: TextStyle(color: success ? green : red)),
+              ],
+              if (success) TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Return to sign in'),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'The flat is assigned by the invitation code. Registration does not grant administrator access.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: Colors.black54),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 
 class AuthenticatedHomePage extends StatelessWidget {
   const AuthenticatedHomePage({
