@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -698,6 +699,125 @@ class _MembersManagementPageState extends State<MembersManagementPage> {
     nameController.dispose();
   }
 
+  Future<void> generateInvitation() async {
+    final flatController = TextEditingController();
+    String? errorText;
+    bool busy = false;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Generate resident invitation'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Enter the flat number. The code is single-use and expires after 7 days.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: flatController,
+                textCapitalization: TextCapitalization.characters,
+                decoration: InputDecoration(
+                  labelText: 'Flat number',
+                  border: const OutlineInputBorder(),
+                  errorText: errorText,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Only share the code privately with the intended resident.',
+                style: TextStyle(fontSize: 12, color: Colors.black54),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: busy ? null : () async {
+                final flatId = flatController.text.trim().toUpperCase();
+                if (validateFlatId(flatId) != null) {
+                  setDialogState(() => errorText = 'Enter a valid flat number.');
+                  return;
+                }
+                setDialogState(() { busy = true; errorText = null; });
+                try {
+                  final callable = FirebaseFunctions.instanceFor(region: 'asia-south1')
+                      .httpsCallable('createResidentInvitation');
+                  final result = await callable.call({'flatId': flatId});
+                  final data = Map<String, dynamic>.from(result.data as Map);
+                  final code = data['code'] as String;
+                  if (!dialogContext.mounted) return;
+                  Navigator.pop(dialogContext);
+                  await showDialog<void>(
+                    context: this.context,
+                    builder: (codeContext) => AlertDialog(
+                      title: const Text('Invitation code created'),
+                      content: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SelectableText(
+                            code,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold, letterSpacing: 1.2),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text('Flat: ' + ' '),
+                          Text(flatId, style: const TextStyle(fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 8),
+                          const Text('Valid for 7 days. This code can be used once. It will not be shown again.'),
+                        ],
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(codeContext),
+                          child: const Text('Close'),
+                        ),
+                        FilledButton.icon(
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: code));
+                            ScaffoldMessenger.of(this.context).showSnackBar(
+                              const SnackBar(content: Text('Invitation code copied. Share it privately.')),
+                            );
+                          },
+                          icon: const Icon(Icons.copy),
+                          label: const Text('Copy code'),
+                        ),
+                      ],
+                    ),
+                  );
+                } on FirebaseFunctionsException catch (e) {
+                  setDialogState(() {
+                    busy = false;
+                    errorText = switch (e.code) {
+                      'permission-denied' => 'Admin access or App Check is not configured. Contact the authorised app administrator.',
+                      'not-found' => 'This flat is not active in Members & Flats.',
+                      'failed-precondition' => e.message ?? 'This flat already has an active resident account.',
+                      'unauthenticated' => 'Please sign in again.',
+                      _ => 'Could not generate a code. Please try again later.',
+                    };
+                  });
+                } catch (_) {
+                  setDialogState(() {
+                    busy = false;
+                    errorText = 'Invitation service is unavailable. The backend must be deployed and App Check configured.';
+                  });
+                }
+              },
+              icon: busy
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.vpn_key_outlined),
+              label: Text(busy ? 'Generating...' : 'Generate'),
+            ),
+          ],
+        ),
+      ),
+    );
+    flatController.dispose();
+  }
+
   Widget memberCard(String flatId, Map<String, dynamic> member, {required bool admin}) {
     final name = member['name'] is String ? member['name'] as String : 'Name not set';
     final active = member['active'] == true;
@@ -732,6 +852,12 @@ class _MembersManagementPageState extends State<MembersManagementPage> {
                 const Expanded(
                   child: Text('Members & Flats', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
                 ),
+                OutlinedButton.icon(
+                  onPressed: generateInvitation,
+                  icon: const Icon(Icons.vpn_key_outlined),
+                  label: const Text('Invite'),
+                ),
+                const SizedBox(width: 8),
                 FilledButton.icon(
                   onPressed: () => showMemberForm(),
                   icon: const Icon(Icons.add),
