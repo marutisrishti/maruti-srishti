@@ -551,6 +551,19 @@ class AuthenticatedHomePage extends StatelessWidget {
       title: const Text('Maruti Srishti'),
       actions: [
         IconButton(
+          tooltip: 'Maintenance',
+          icon: const Icon(Icons.payments_outlined),
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => MaintenancePage(
+                role: role,
+                uid: uid,
+              ),
+            ),
+          ),
+        ),
+        IconButton(
           tooltip: 'Sign out',
           onPressed: () async {
             await FirebaseAuth.instance.signOut();
@@ -1104,5 +1117,241 @@ class _MainPageState extends State<MainPage> {
       FilledButton(onPressed: () { final n = int.tryParse(amount.text); if (title.text.trim().isEmpty || n == null || n <= 0) return; data.expenses.add(Expense(title.text.trim(), category, n)); data.notify(); Navigator.pop(context); }, child: const Text('Save')),
     ])));
     title.dispose(); amount.dispose();
+  }
+}
+
+
+class MaintenancePage extends StatefulWidget {
+  const MaintenancePage({super.key, required this.role, required this.uid});
+  final String role;
+  final String uid;
+
+  @override
+  State<MaintenancePage> createState() => _MaintenancePageState();
+}
+
+class _MaintenancePageState extends State<MaintenancePage> {
+  final _db = FirebaseFirestore.instance;
+  bool get isAdmin => widget.role == 'admin';
+
+  String get _month {
+    final now = DateTime.now();
+    const names = ['January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'];
+    return '${names[now.month - 1]} ${now.year}';
+  }
+
+  String _paymentId(String flatId, String month) =>
+      '${flatId}_${month.replaceAll(' ', '_')}';
+
+  Future<void> _setMonthlyFee() async {
+    final controller = TextEditingController();
+    final current = await _db.collection('societySummary').doc('maintenance').get();
+    controller.text = (current.data()?['monthlyFee'] ?? '').toString();
+    if (!mounted) { controller.dispose(); return; }
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Monthly maintenance amount'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(prefixText: '₹ ', labelText: 'Amount per flat'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              final amount = int.tryParse(controller.text.trim());
+              if (amount == null || amount <= 0) return;
+              await _db.collection('societySummary').doc('maintenance').set({
+                'monthlyFee': amount,
+                'updatedAt': FieldValue.serverTimestamp(),
+                'updatedBy': widget.uid,
+              }, SetOptions(merge: true));
+              if (dialogContext.mounted) Navigator.pop(dialogContext);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+  }
+
+  Future<void> _recordCashPayment(int fee) async {
+    final flatController = TextEditingController();
+    final month = _month;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Record cash payment'),
+        content: TextField(
+          controller: flatController,
+          textCapitalization: TextCapitalization.characters,
+          decoration: const InputDecoration(labelText: 'Flat number (e.g. A-101)'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              final flatId = flatController.text.trim().toUpperCase();
+              if (!RegExp(r'^[A-Z0-9-]{1,20}$').hasMatch(flatId)) return;
+              final member = await _db.collection('members').doc(flatId).get();
+              if (!member.exists || member.data()?['active'] != true) {
+                if (dialogContext.mounted) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    const SnackBar(content: Text('Active flat not found.')),
+                  );
+                }
+                return;
+              }
+              final ref = _db.collection('payments').doc(_paymentId(flatId, month));
+              try {
+                await _db.runTransaction((tx) async {
+                  final existing = await tx.get(ref);
+                  if (existing.exists) {
+                    throw Exception('Payment for this flat and month is already recorded.');
+                  }
+                  tx.set(ref, {
+                    'flatId': flatId,
+                    'month': month,
+                    'amount': fee,
+                    'mode': 'Cash',
+                    'status': 'Paid',
+                    'createdAt': FieldValue.serverTimestamp(),
+                    'createdBy': widget.uid,
+                  });
+                });
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              } catch (e) {
+                if (dialogContext.mounted) {
+                  ScaffoldMessenger.of(dialogContext).showSnackBar(
+                    SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+                  );
+                }
+              }
+            },
+            child: const Text('Save payment'),
+          ),
+        ],
+      ),
+    );
+    flatController.dispose();
+  }
+
+  Widget _moneyCard(String title, String value, IconData icon) => Card(
+    child: ListTile(leading: Icon(icon, color: navy), title: Text(title),
+      trailing: Text(value, style: const TextStyle(fontWeight: FontWeight.bold))),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Maintenance')),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: _db.collection('societySummary').doc('maintenance').snapshots(),
+        builder: (context, settingsSnapshot) {
+          if (settingsSnapshot.hasError) {
+            return const Center(child: Text('Unable to load maintenance settings. Check Firestore permissions.'));
+          }
+          if (!settingsSnapshot.hasData) return const Center(child: CircularProgressIndicator());
+          final feeValue = settingsSnapshot.data?.data()?['monthlyFee'];
+          final fee = feeValue is num ? feeValue.toInt() : 0;
+          if (isAdmin) {
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                _moneyCard('Monthly charge per flat', fee > 0 ? rupees(fee) : 'Not set', Icons.currency_rupee),
+                FilledButton.icon(
+                  onPressed: _setMonthlyFee,
+                  icon: const Icon(Icons.edit),
+                  label: const Text('Set monthly amount'),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: fee > 0 ? () => _recordCashPayment(fee) : null,
+                  icon: const Icon(Icons.add_card),
+                  label: const Text('Record cash payment'),
+                ),
+                const SizedBox(height: 16),
+                const Text('Recent payment records', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: _db.collection('payments').orderBy('createdAt', descending: true).limit(100).snapshots(),
+                  builder: (context, paymentsSnapshot) {
+                    if (paymentsSnapshot.hasError) return const Text('Could not load payment records. Check Firestore permissions.');
+                    if (!paymentsSnapshot.hasData) return const Padding(
+                      padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
+                    if (paymentsSnapshot.data!.docs.isEmpty) return const Padding(
+                      padding: EdgeInsets.all(12), child: Text('No payments recorded yet.'));
+                    return Column(children: paymentsSnapshot.data!.docs.map((doc) {
+                      final p = doc.data();
+                      final amount = (p['amount'] as num?)?.toInt() ?? 0;
+                      return Card(child: ListTile(
+                        leading: const Icon(Icons.receipt_long, color: green),
+                        title: Text('${p['flatId'] ?? 'Unknown flat'} • ${rupees(amount)}'),
+                        subtitle: Text('${p['month'] ?? ''} • ${p['mode'] ?? ''} • ${p['status'] ?? ''}'),
+                      ));
+                    }).toList());
+                  },
+                ),
+              ],
+            );
+          }
+
+          return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            future: _db.collection('users').doc(widget.uid).get(),
+            builder: (context, profileSnapshot) {
+              if (profileSnapshot.hasError) return const Center(child: Text('Could not load your account.'));
+              if (!profileSnapshot.hasData) return const Center(child: CircularProgressIndicator());
+              final flatId = profileSnapshot.data?.data()?['flatId'];
+              if (flatId is! String || flatId.isEmpty) {
+                return const Center(child: Text('Your account is not linked to a flat. Contact the administrator.'));
+              }
+              return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: _db.collection('payments').where('flatId', isEqualTo: flatId)
+                    .orderBy('createdAt', descending: true).snapshots(),
+                builder: (context, paymentsSnapshot) {
+                  if (paymentsSnapshot.hasError) return const Center(child: Text('Could not load your payment history. Check Firestore permissions or indexes.'));
+                  if (!paymentsSnapshot.hasData) return const Center(child: CircularProgressIndicator());
+                  final records = paymentsSnapshot.data!.docs;
+                  final current = records.where((d) => d.data()['month'] == _month && d.data()['status'] == 'Paid').toList();
+                  final paid = current.isNotEmpty;
+                  return ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      Text('Flat $flatId', style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      _moneyCard('Month', _month, Icons.calendar_month),
+                      _moneyCard('Monthly maintenance', fee > 0 ? rupees(fee) : 'Not announced', Icons.currency_rupee),
+                      _moneyCard('Payment status', paid ? 'Paid' : 'Pending', paid ? Icons.check_circle : Icons.pending_actions),
+                      _moneyCard('Amount due', paid || fee <= 0 ? rupees(0) : rupees(fee), Icons.account_balance_wallet),
+                      const SizedBox(height: 12),
+                      const Text('Payment history', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      if (records.isEmpty) const Padding(
+                        padding: EdgeInsets.all(12), child: Text('No payments recorded yet.')),
+                      ...records.map((doc) {
+                        final p = doc.data();
+                        final amount = (p['amount'] as num?)?.toInt() ?? 0;
+                        return Card(child: ListTile(
+                          leading: const Icon(Icons.receipt, color: green),
+                          title: Text('${p['month'] ?? ''} • ${rupees(amount)}'),
+                          subtitle: Text('${p['mode'] ?? ''} • ${p['status'] ?? ''}'),
+                        ));
+                      }),
+                      const Padding(
+                        padding: EdgeInsets.only(top: 16),
+                        child: Text('Online UPI payment will be enabled after secure Razorpay test integration. Do not send money using this screen yet.',
+                          style: TextStyle(color: Colors.black54)),
+                      ),
+                    ],
+                  );
+                },
+              );
+            },
+          );
+        },
+      ),
+    );
   }
 }
