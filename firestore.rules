@@ -20,8 +20,9 @@ service cloud.firestore {
       return isResident() && userDoc().data.flatId == flatId;
     }
 
-    // User profiles are provisioned by an administrator. Users cannot
-    // promote themselves or change their own role/flat assignment.
+    // User profiles are provisioned by an administrator or via verified
+    // Cloud Function activation. Users cannot promote themselves or change
+    // their own role/flat assignment.
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow create, update, delete: if isAdmin();
@@ -34,7 +35,7 @@ service cloud.firestore {
     }
 
     // Payment history is private to the flat and administrators.
-    // Only admins may record or correct entries.
+    // Only admins (or trusted backend Cloud Functions) may record entries.
     match /payments/{paymentId} {
       allow read: if isAdmin() || (isResident() && ownsFlat(resource.data.flatId));
       allow create: if isAdmin()
@@ -70,15 +71,16 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Residents may see published aggregate figures only.
-    // Only admins may publish or revise the summary.
+    // Active users (admins and residents) may read published aggregate figures
+    // and monthly maintenance settings. Only admins may write them.
     match /public/{documentId} {
-      allow read: if activeUser() && documentId == 'societySummary';
-      allow create, update: if isAdmin() && documentId == 'societySummary';
+      allow read: if activeUser() && documentId in ['societySummary', 'maintenance'];
+      allow create, update: if isAdmin() && documentId in ['societySummary', 'maintenance'];
       allow delete: if false;
     }
 
-    // Default deny for every collection not explicitly covered above.
+    // Default deny for every collection not explicitly covered above
+    // (including residentInvitations and auditLogs, accessed only by Cloud Functions).
     match /{document=**} {
       allow read, write: if false;
     }
